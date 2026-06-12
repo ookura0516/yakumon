@@ -1,0 +1,243 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/flashcards.dart';
+import '../data/questions.dart';
+import '../db/database_helper.dart';
+import '../models/models.dart';
+
+/// 演習セッションの出題フィルタ。
+enum QuizFilter { all, unanswered, wrong }
+
+class _Log {
+  final Subject subject;
+  final bool correct;
+  final DateTime at;
+  _Log(this.subject, this.correct, this.at);
+}
+
+/// アプリ全体の学習状態。問題・カードは静的データ、成績は端末内DBに保存。
+class StudyProvider extends ChangeNotifier {
+  final DatabaseHelper _db = DatabaseHelper.instance;
+
+  final List<Question> _questions = List.unmodifiable(kQuestions);
+  final List<Flashcard> _cards = List.unmodifiable(kFlashcards);
+
+  List<_Log> _logs = [];
+  Map<String, bool> _latestCorrect = {}; // questionId → 最新回答が正解か
+  Map<String, int> _cardBoxes = {}; // cardId → Leitnerボックス
+  bool _loading = true;
+
+  bool get loading => _loading;
+  List<Question> get questions => _questions;
+  List<Flashcard> get cards => _cards;
+
+  Future<void> init() async {
+    await _reload();
+    _loading = false;
+    notifyListeners();
+  }
+
+  Future<void> _reload() async {
+    final rows = await _db.getAllAnswers();
+    _logs = rows
+        .map((r) => _Log(
+              subjectFromKey(r['subject'] as String),
+              (r['is_correct'] as int) == 1,
+              DateTime.fromMillisecondsSinceEpoch(r['answered_at'] as int),
+            ))
+        .toList();
+    _latestCorrect = await _db.getLatestCorrectByQuestion();
+    _cardBoxes = await _db.getCardBoxes();
+  }
+
+  // ───────── 集計 ─────────
+
+  int get totalQuestions => _questions.length;
+  int get totalAnswered => _logs.length;
+  int get totalCorrect => _logs.where((l) => l.correct).length;
+  double get overallAccuracy =>
+      totalAnswered == 0 ? 0 : totalCorrect / totalAnswered;
+
+  /// 一度でも回答した問題数（ユニーク）。
+  int get distinctAnswered => _latestCorrect.length;
+  double get coverage =>
+      totalQuestions == 0 ? 0 : distinctAnswered / totalQuestions;
+
+  List<Question> questionsOf(Subject s) =>
+      _questions.where((q) => q.subject == s).toList();
+
+  SubjectStat statOf(Subject s) {
+    final subjectLogs = _logs.where((l) => l.subject == s);
+    final answered = subjectLogs.length;
+    final correct = subjectLogs.where((l) => l.correct).length;
+    return SubjectStat(
+      subject: s,
+      total: questionsOf(s).length,
+      answered: answered,
+      correct: correct,
+    );
+  }
+
+  List<SubjectStat> get allStats =>
+      Subject.values.map(statOf).toList();
+
+  /// 苦手分野（回答実績があり正答率が低い順）。
+  List<SubjectStat> get weakSubjects {
+    final withData = allStats.where((s) => s.hasData).toList()
+      ..sort((a, b) => a.accuracy.compareTo(b.accuracy));
+    return withData;
+  }
+
+  /// 最後の回答が不正解だった問題（復習対象）。
+  List<Question> get reviewQuestions => _questions
+      .where((q) => _latestCorrect[q.id] == false)
+      .toList();
+
+  int get reviewCount => reviewQuestions.length;
+
+  bool isAnswered(String questionId) => _latestCorrect.containsKey(questionId);
+  bool? latestCorrect(String questionId) => _latestCorrect[questionId];
+
+  /// 今日回答した問題数。
+  int get answeredToday {
+    final now = DateTime.now();
+    return _logs
+        .where((l) =>
+            l.at.year == now.year &&
+            l.at.month == now.month &&
+            l.at.day == now.day)
+        .length;
+  }
+
+  /// 連続学習日数（今日または昨日から遡って連続している日数）。
+  int get streakDays {
+    if (_logs.isEmpty) return 0;
+    final days = <DateTime>{
+      for (final l in _logs) DateTime(l.at.year, l.at.month, l.at.day)
+    };
+    final today = DateTime.now();
+    var cursor = DateTime(today.year, today.month, today.day);
+    if (!days.contains(cursor)) {
+      cursor = cursor.subtract(const Duration(days: 1));
+      if (!days.contains(cursor)) return 0;
+    }
+    var streak = 0;
+    while (days.contains(cursor)) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
+
+  // ───────── 出題セッションの生成 ─────────
+
+  List<Question> buildSession({
+    Subject? subject,
+    int count = 10,
+    QuizFilter filter = QuizFilter.all,
+  }) {
+    var pool = subject == null
+        ? List<Question>.from(_questions)
+        : questionsOf(subject);
+
+    switch (filter) {
+      case QuizFilter.unanswered:
+        pool = pool.where((q) => !isAnswered(q.id)).toList();
+        break;
+      case QuizFilter.wrong:
+        pool = pool.where((q) => _latestCorrect[q.id] == false).toList();
+        break;
+      case QuizFilter.all:
+        break;
+    }
+    pool.shuffle();
+    if (count > 0 && pool.length > count) {
+      return pool.sublist(0, count);
+    }
+    return pool;
+  }
+
+  /// ホームの「おまかせ演習」。未回答→復習対象→その他の順で優先し、苦手分野を厚めに。
+  List<Question> recommendedSession({int count = 10}) {
+    final wrong = _questions
+        .where((q) => _latestCorrect[q.id] == false)
+        .toList()
+      ..shuffle();
+    final unanswered =
+        _questions.where((q) => !isAnswered(q.id)).toList()..shuffle();
+    final rest = _questions
+        .where((q) => _latestCorrect[q.id] == true)
+        .toList()
+      ..shuffle();
+
+    final result = <Question>[];
+    for (final group in [wrong, unanswered, rest]) {
+      for (final q in group) {
+        if (result.length >= count) break;
+        result.add(q);
+      }
+    }
+    return result;
+  }
+
+  // ───────── 記録 ─────────
+
+  Future<void> recordAnswer(Question q, bool correct) async {
+    final now = DateTime.now();
+    await _db.insertAnswer(
+      questionId: q.id,
+      subject: q.subject.key,
+      isCorrect: correct,
+      answeredAt: now.millisecondsSinceEpoch,
+    );
+    _logs.insert(0, _Log(q.subject, correct, now));
+    _latestCorrect[q.id] = correct;
+    notifyListeners();
+  }
+
+  // ───────── 暗記カード ─────────
+
+  List<String> get deckNames {
+    final seen = <String>[];
+    for (final c in _cards) {
+      if (!seen.contains(c.deck)) seen.add(c.deck);
+    }
+    return seen;
+  }
+
+  List<Flashcard> cardsOfDeck(String deck) =>
+      _cards.where((c) => c.deck == deck).toList();
+
+  int cardBox(String cardId) => _cardBoxes[cardId] ?? 0;
+
+  /// デッキの習得率（ボックス2以上＝「覚えた」を習得とみなす）。
+  double deckMastery(String deck) {
+    final cs = cardsOfDeck(deck);
+    if (cs.isEmpty) return 0;
+    final mastered = cs.where((c) => (_cardBoxes[c.id] ?? 0) >= 2).length;
+    return mastered / cs.length;
+  }
+
+  int get masteredCardCount =>
+      _cards.where((c) => (_cardBoxes[c.id] ?? 0) >= 2).length;
+
+  Future<void> markCard(Flashcard card, {required bool known}) async {
+    final current = _cardBoxes[card.id] ?? 0;
+    final next = known ? (current + 1).clamp(0, 5) : 0;
+    await _db.setCardBox(
+      cardId: card.id,
+      box: next,
+      reviewedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _cardBoxes[card.id] = next;
+    notifyListeners();
+  }
+
+  // ───────── リセット ─────────
+
+  Future<void> resetAll() async {
+    await _db.clearAll();
+    await _reload();
+    notifyListeners();
+  }
+}
