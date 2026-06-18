@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../monetize/banner_ad_widget.dart';
 import '../providers/study_provider.dart';
 import 'analysis_screen.dart';
 import 'flashcards_screen.dart';
@@ -35,7 +36,12 @@ class _RootScaffoldState extends State<RootScaffold> {
       );
     }
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
+      body: Column(
+        children: [
+          Expanded(child: IndexedStack(index: _index, children: _pages)),
+          const BannerAdWidget(),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),

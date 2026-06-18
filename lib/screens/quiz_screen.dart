@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../monetize/ad_service.dart';
 import '../providers/study_provider.dart';
 import '../widgets/common.dart';
 import 'quiz_result_screen.dart';
@@ -43,6 +44,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
   void _next() {
     if (_isLast) {
+      AdService.instance.maybeShowInterstitial();
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => QuizResultScreen(
           result: QuizResult(

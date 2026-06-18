@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../monetize/pro_upgrade_tile.dart';
 import '../providers/study_provider.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'about_screen.dart';
 
@@ -27,6 +29,14 @@ class MenuScreen extends StatelessWidget {
                   _miniStat('${p.streakDays}', '連続日'),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const SectionHeader('Pro'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: const ProUpgradeTile(accentColor: kBrand),
             ),
           ),
           const SizedBox(height: 16),
@@ -148,9 +158,9 @@ class MenuScreen extends StatelessWidget {
         title: const Text('プライバシーポリシー'),
         content: const SingleChildScrollView(
           child: Text(
-            '本アプリは、学習の記録（回答履歴・カードの習熟度）を、お使いの端末内にのみ保存します。\n\n'
-            'これらの情報を外部サーバーへ送信したり、開発者・第三者が取得・閲覧したりすることはありません。広告SDK・解析SDK・トラッキングは使用していません。\n\n'
-            '「学習データをリセット」またはアプリのアンインストールにより、保存された情報はすべて削除されます。',
+            '本アプリは、学習の記録（回答履歴・カードの習熟度）を、お使いの端末内にのみ保存します。これらの学習データを外部サーバーへ送信したり、開発者・第三者が取得・閲覧したりすることはありません。\n\n'
+            '本アプリは Google AdMob による広告を表示します。AdMob は広告配信の最適化のため、広告識別子等を取得する場合があります。Pro（買い切り）を購入すると広告は表示されません。\n\n'
+            '「学習データをリセット」またはアプリのアンインストールにより、端末内に保存された情報はすべて削除されます。',
             style: TextStyle(height: 1.6, fontSize: 13),
           ),
         ),
