@@ -1,6 +1,5 @@
-import 'dart:io';
+import 'dart:async';
 
-import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -12,27 +11,36 @@ import 'screens/root_scaffold.dart';
 import 'theme.dart';
 
 /// ストア用スクリーンショット・動作確認モード。
-/// `--dart-define=SCREENSHOT_MODE=true` で ATT/広告などのダイアログをスキップ。
+/// `--dart-define=SCREENSHOT_MODE=true` で広告などのダイアログをスキップ。
 const bool kScreenshotMode = bool.fromEnvironment('SCREENSHOT_MODE');
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+void main() {
+  // Always paint the UI first, even if optional service init fails. Awaiting
+  // ads/IAP before runApp without a guard can leave a blank screen on launch
+  // (App Store 2.1(a), reproduced on iPad). Init runs after the first frame.
+  runZonedGuarded(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const YakumonApp());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initServices());
+  }, (error, stack) {
+    debugPrint('Uncaught zone error: $error');
+  });
+}
 
-  // iOS の ATT は広告初期化より先に要求する。
-  if (Platform.isIOS && !kScreenshotMode) {
-    final status = await AppTrackingTransparency.trackingAuthorizationStatus;
-    if (status == TrackingStatus.notDetermined) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      await AppTrackingTransparency.requestTrackingAuthorization();
+/// Best-effort init of optional services; never blocks first paint.
+Future<void> _initServices() async {
+  try {
+    await IapService.instance.initialize();
+  } catch (e) {
+    debugPrint('IAP init failed: $e');
+  }
+  if (!kScreenshotMode) {
+    try {
+      await AdService.instance.initialize();
+    } catch (e) {
+      debugPrint('Ad init failed: $e');
     }
   }
-
-  await IapService.instance.initialize();
-  if (!kScreenshotMode) {
-    await AdService.instance.initialize();
-  }
-
-  runApp(const YakumonApp());
 }
 
 class YakumonApp extends StatelessWidget {

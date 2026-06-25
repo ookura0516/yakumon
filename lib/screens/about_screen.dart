@@ -62,8 +62,38 @@ class AboutScreen extends StatelessWidget {
             children: [for (final s in Subject.values) SubjectChip(s)],
           ),
           const SizedBox(height: 24),
+          const SectionHeader('出典・参考資料', icon: Icons.menu_book_outlined),
+          const _SourceItem(
+            '薬剤師国家試験出題基準（ブループリント）',
+            '厚生労働省',
+          ),
+          const _SourceItem(
+            '医療用医薬品 添付文書・インタビューフォーム',
+            '医薬品医療機器総合機構（PMDA）',
+          ),
+          const _SourceItem(
+            '日本薬局方',
+            '厚生労働省',
+          ),
+          const _SourceItem(
+            '標準的な薬理学・薬剤学・薬物治療学の教科書に記載された確立された知見',
+            '大学薬学教育で用いられる標準教科書',
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 16, left: 2),
+            child: Text(
+              '各問題の解説は、上記の公的情報および標準的な薬学教科書レベルで'
+              '確立された内容に基づいて作成しています。',
+              style: TextStyle(fontSize: 12, height: 1.5, color: Colors.grey),
+            ),
+          ),
           const DisclaimerNote(
-            '収録内容は出題基準に沿って作成した学習用オリジナル問題で、公式の過去問題そのものではありません。最新の制度・ガイドラインは公式情報をご確認ください。',
+            '本アプリは薬剤師国家試験対策の学習用です。収録内容は出題基準に沿って作成した'
+            '学習用オリジナル問題であり、公式の過去問題そのものではありません。'
+            '記載は一般的・教育的な情報であって、個別の診断・治療・服薬指導など'
+            '医療上の助言を提供するものではありません。実際の医療判断は'
+            '添付文書および医師・薬剤師等の専門家にご確認ください。'
+            '最新の制度・ガイドラインは公式情報をご確認ください。',
           ),
         ],
       ),
@@ -98,6 +128,45 @@ class AboutScreen extends StatelessWidget {
                         fontSize: 13,
                         height: 1.5,
                         color: Colors.grey.shade700)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 出典・参考資料の1項目（情報源と発行元）。
+class _SourceItem extends StatelessWidget {
+  final String title;
+  final String publisher;
+  const _SourceItem(this.title, this.publisher);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.link, size: 16, color: Colors.grey.shade500),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600)),
+                Text(publisher,
+                    style: TextStyle(
+                        fontSize: 11.5, color: Colors.grey.shade600)),
               ],
             ),
           ),

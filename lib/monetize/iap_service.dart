@@ -1,84 +1,33 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
-import 'package:in_app_purchase/in_app_purchase.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// 課金（Pro/広告非表示）の状態を管理する自己完結シングルトン。
 ///
-/// 状態管理ライブラリに依存しないため、どのアプリにもそのままコピーできる。
-/// Pro 状態は [isPro]（[ValueListenable]）で購読し、UI を再描画する。
+/// このアプリは完全無料化されたため、課金処理は行わない no-op スタブ。
+/// 公開 API は維持しつつ、Pro 状態は常に true（購入済み相当）を返す。
+/// ※広告は引き続き表示する方針のため、広告ウィジェット側は isPro を参照しない。
 class IapService {
   IapService._();
   static final IapService instance = IapService._();
 
-  /// App Store / Play Console に登録する商品 ID（買い切り）。
+  /// App Store / Play Console に登録していた商品 ID（互換のため残置）。
   static const String proProductId = 'yakumon_pro';
-  static const String _prefKey = 'is_pro';
 
-  final InAppPurchase _iap = InAppPurchase.instance;
-  StreamSubscription<List<PurchaseDetails>>? _sub;
+  /// Pro 状態は常に true（購入済み相当）。
+  final ValueNotifier<bool> isPro = ValueNotifier<bool>(true);
 
-  final ValueNotifier<bool> isPro = ValueNotifier<bool>(false);
-  ProductDetails? _product;
-  ProductDetails? get product => _product;
+  /// 商品情報は扱わない。
+  Object? get product => null;
 
-  bool _available = false;
-  bool get available => _available;
+  /// ストアは利用しない。
+  bool get available => false;
 
-  Future<void> initialize() async {
-    final prefs = await SharedPreferences.getInstance();
-    isPro.value = prefs.getBool(_prefKey) ?? false;
+  Future<void> initialize() async {}
 
-    _available = await _iap.isAvailable();
-    if (!_available) return;
+  /// 課金は行わない no-op。
+  Future<bool> buyPro() async => false;
 
-    _sub = _iap.purchaseStream.listen(
-      _onPurchaseUpdate,
-      onError: (_) {},
-    );
+  /// 復元は行わない no-op。
+  Future<void> restore() async {}
 
-    try {
-      final resp = await _iap.queryProductDetails({proProductId});
-      if (resp.productDetails.isNotEmpty) {
-        _product = resp.productDetails.first;
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _onPurchaseUpdate(List<PurchaseDetails> purchases) async {
-    for (final p in purchases) {
-      if (p.productID != proProductId) continue;
-      if (p.status == PurchaseStatus.purchased ||
-          p.status == PurchaseStatus.restored) {
-        await _setPro(true);
-      }
-      if (p.pendingCompletePurchase) {
-        await _iap.completePurchase(p);
-      }
-    }
-  }
-
-  Future<void> _setPro(bool value) async {
-    isPro.value = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefKey, value);
-  }
-
-  /// Pro を購入。商品が取得できていれば購入フローを開始する。
-  Future<bool> buyPro() async {
-    if (!_available || _product == null) return false;
-    final param = PurchaseParam(productDetails: _product!);
-    return _iap.buyNonConsumable(purchaseParam: param);
-  }
-
-  /// 購入の復元。
-  Future<void> restore() async {
-    if (!_available) return;
-    await _iap.restorePurchases();
-  }
-
-  void dispose() {
-    _sub?.cancel();
-  }
+  void dispose() {}
 }

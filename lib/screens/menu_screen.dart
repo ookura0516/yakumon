@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../monetize/pro_upgrade_tile.dart';
+import '../db/database_helper.dart';
 import '../providers/study_provider.dart';
-import '../theme.dart';
+import '../services/db_backup_service.dart';
 import '../widgets/common.dart';
 import 'about_screen.dart';
+
+/// 学習データ（SQLite）のバックアップ。answer_log・card_review は独立テーブル
+/// （FKなし）だが、prefs版と同じJSON形で全行をダンプ/復元する。
+final _backupService = DbBackupService(
+  appId: 'yakumon',
+  tables: ['answer_log', 'card_review'],
+  openDb: () => DatabaseHelper.instance.database,
+);
 
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
@@ -32,14 +40,6 @@ class MenuScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          const SectionHeader('Pro'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: const ProUpgradeTile(accentColor: kBrand),
-            ),
-          ),
-          const SizedBox(height: 16),
           const SectionHeader('アプリ情報'),
           _tile(context, Icons.info_outline, 'ヤクモンについて', () {
             Navigator.of(context).push(MaterialPageRoute(
@@ -53,6 +53,18 @@ class MenuScreen extends StatelessWidget {
           }),
           const SizedBox(height: 16),
           const SectionHeader('データ管理'),
+          _tile(
+            context,
+            Icons.ios_share,
+            'バックアップを書き出す',
+            () => _exportBackup(context),
+          ),
+          _tile(
+            context,
+            Icons.settings_backup_restore,
+            'バックアップから復元',
+            () => _importBackup(context),
+          ),
           _tile(
             context,
             Icons.delete_outline,
@@ -98,6 +110,62 @@ class MenuScreen extends StatelessWidget {
         onTap: onTap,
       ),
     );
+  }
+
+  Future<void> _exportBackup(BuildContext context) async {
+    try {
+      await _backupService.share();
+    } on BackupException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('書き出しに失敗しました')));
+      }
+    }
+  }
+
+  Future<void> _importBackup(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('バックアップから復元'),
+        content: const Text(
+            '現在の回答履歴・カードの習熟度はバックアップの内容で置き換えられます。よろしいですか？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('キャンセル')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('復元する')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      if (!context.mounted) return;
+      final provider = context.read<StudyProvider>();
+      final messenger = ScaffoldMessenger.of(context);
+      final result = await _backupService.importViaPicker();
+      if (result == null) return;
+      await provider.reload();
+      messenger.showSnackBar(
+          SnackBar(content: Text('バックアップを復元しました（${result.restoredRows} 件）')));
+    } on BackupException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('復元に失敗しました')));
+      }
+    }
   }
 
   void _confirmReset(BuildContext context) {
@@ -159,7 +227,7 @@ class MenuScreen extends StatelessWidget {
         content: const SingleChildScrollView(
           child: Text(
             '本アプリは、学習の記録（回答履歴・カードの習熟度）を、お使いの端末内にのみ保存します。これらの学習データを外部サーバーへ送信したり、開発者・第三者が取得・閲覧したりすることはありません。\n\n'
-            '本アプリは Google AdMob による広告を表示します。AdMob は広告配信の最適化のため、広告識別子等を取得する場合があります。Pro（買い切り）を購入すると広告は表示されません。\n\n'
+            '本アプリは Google AdMob による広告を表示します。AdMob は広告配信のため、広告識別子等を取得する場合があります。\n\n'
             '「学習データをリセット」またはアプリのアンインストールにより、端末内に保存された情報はすべて削除されます。',
             style: TextStyle(height: 1.6, fontSize: 13),
           ),

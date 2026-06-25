@@ -63,6 +63,24 @@ class StudyProvider extends ChangeNotifier {
   double get coverage =>
       totalQuestions == 0 ? 0 : distinctAnswered / totalQuestions;
 
+  /// 直近7日間に回答したログ。
+  Iterable<_Log> get _weeklyLogs {
+    final since =
+        DateTime.now().subtract(const Duration(days: 7));
+    return _logs.where((l) => l.at.isAfter(since));
+  }
+
+  /// 直近7日間の回答数。
+  int get weeklyAnswered => _weeklyLogs.length;
+
+  /// 直近7日間の正答率（回答が無ければ 0）。
+  double get weeklyAccuracy {
+    final logs = _weeklyLogs.toList();
+    if (logs.isEmpty) return 0;
+    final correct = logs.where((l) => l.correct).length;
+    return correct / logs.length;
+  }
+
   List<Question> questionsOf(Subject s) =>
       _questions.where((q) => q.subject == s).toList();
 
@@ -237,6 +255,12 @@ class StudyProvider extends ChangeNotifier {
 
   Future<void> resetAll() async {
     await _db.clearAll();
+    await _reload();
+    notifyListeners();
+  }
+
+  /// バックアップ復元後などにDBから状態を再読込する。
+  Future<void> reload() async {
     await _reload();
     notifyListeners();
   }

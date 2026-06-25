@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/share/share_card_helper.dart';
 import '../models/models.dart';
 import '../providers/study_provider.dart';
 import '../theme.dart';
@@ -16,7 +17,16 @@ class AnalysisScreen extends StatelessWidget {
     final p = context.watch<StudyProvider>();
     final hasData = p.totalAnswered > 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('苦手分析')),
+      appBar: AppBar(
+        title: const Text('苦手分析'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share),
+            tooltip: '結果を共有',
+            onPressed: hasData ? () => _shareSummary(context, p) : null,
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -53,6 +63,137 @@ class AnalysisScreen extends StatelessWidget {
           const SizedBox(height: 8),
         ],
       ),
+    );
+  }
+
+  /// 学習サマリカード（正答率・連続日数・解いた問題数）を画像で共有する。
+  /// ネタバレ（答え）は含めない。
+  Future<void> _shareSummary(BuildContext context, StudyProvider p) async {
+    final boundaryKey = GlobalKey();
+    final accuracy = pct(p.overallAccuracy);
+    final weeklyAccuracy = pct(p.weeklyAccuracy);
+    final weeklyAnswered = p.weeklyAnswered;
+    final streak = p.streakDays;
+    final answered = p.totalAnswered;
+    // 投稿文＋動的ハッシュタグ（#連続NN日 などを含む）を自動生成。
+    final shareText = ShareCardHelper.buildStudySummaryText(
+      weeklyAccuracyLabel: weeklyAccuracy,
+      streakDays: streak,
+      totalAnswered: answered,
+      weeklyAnswered: weeklyAnswered,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RepaintBoundary(
+                key: boundaryKey,
+                child: Container(
+                  width: 300,
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [kBrand, kBrandDark],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('ヤクモン 学習サマリ',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 18),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const Icon(Icons.verified,
+                              color: kAccent, size: 34),
+                          const SizedBox(width: 6),
+                          Text(weeklyAccuracy,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 44,
+                                  fontWeight: FontWeight.bold)),
+                          const SizedBox(width: 6),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text('今週の\n正答率',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          _shareStat('連続', '$streak 日'),
+                          const SizedBox(width: 20),
+                          _shareStat('累計正答率', accuracy),
+                          const SizedBox(width: 20),
+                          _shareStat('解答数', '$answered 問'),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text('#ヤクモン',
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('閉じる')),
+            FilledButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(ctx);
+                final ok = await ShareCardHelper.shareBoundary(boundaryKey,
+                    text: shareText, filenamePrefix: 'yakumon');
+                if (!ctx.mounted) return;
+                if (!ok) {
+                  messenger.showSnackBar(
+                      const SnackBar(content: Text('共有に失敗しました')));
+                }
+              },
+              icon: const Icon(Icons.ios_share, size: 18),
+              label: const Text('共有する'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _shareStat(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold)),
+        Text(label,
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85), fontSize: 11)),
+      ],
     );
   }
 
