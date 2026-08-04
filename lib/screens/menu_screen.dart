@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../db/database_helper.dart';
 import '../providers/study_provider.dart';
+import '../rewards/rewards_settings_items.dart';
 import '../services/db_backup_service.dart';
 import '../widgets/common.dart';
 import 'about_screen.dart';
+import 'package:ookura_compat/ookura_compat.dart';
 
 /// 学習データ（SQLite）のバックアップ。answer_log・card_review は独立テーブル
 /// （FKなし）だが、prefs版と同じJSON形で全行をダンプ/復元する。
@@ -26,6 +28,8 @@ class MenuScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const NoticeBanner(),
+          const MoreAppsTile(),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -39,6 +43,9 @@ class MenuScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          const SectionHeader('ごほうび'),
+          const RewardsSection(),
           const SizedBox(height: 16),
           const SectionHeader('アプリ情報'),
           _tile(context, Icons.info_outline, 'ヤクモンについて', () {

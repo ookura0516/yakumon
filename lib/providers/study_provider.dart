@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:ookura_badges/ookura_badges.dart';
 
 import '../data/flashcards.dart';
 import '../data/questions.dart';
+import '../data/study_chart_data.dart';
 import '../db/database_helper.dart';
 import '../models/models.dart';
+import '../rewards/badge_sync.dart';
+import '../rewards/widget_sync.dart';
+import '../rewards/wrapped_provider.dart';
 
 /// 演習セッションの出題フィルタ。
 enum QuizFilter { all, unanswered, wrong }
@@ -31,10 +38,25 @@ class StudyProvider extends ChangeNotifier {
   List<Question> get questions => _questions;
   List<Flashcard> get cards => _cards;
 
+  /// ④称号のうち、直近の同期で新たに解除されたもの（UIが消費して演出に使う）。
+  final List<Badge> _pendingBadgeUnlocks = [];
+
+  /// 直近の解除分を取り出してクリアする（呼び出しごとに空になる）。
+  List<Badge> consumePendingUnlocks() {
+    if (_pendingBadgeUnlocks.isEmpty) return const [];
+    final out = List<Badge>.of(_pendingBadgeUnlocks);
+    _pendingBadgeUnlocks.clear();
+    return out;
+  }
+
   Future<void> init() async {
     await _reload();
     _loading = false;
     notifyListeners();
+    // ①④⑨横断: 起動時に称号エンジンとホームWidgetを実データへ同期する。
+    // 解除演出は起動時は出さない（静かに整合を取る）。
+    syncBadges(this, markTodayStudy: answeredToday > 0);
+    unawaited(publishYakumonWidget(this));
   }
 
   Future<void> _reload() async {
@@ -54,6 +76,10 @@ class StudyProvider extends ChangeNotifier {
 
   int get totalQuestions => _questions.length;
   int get totalAnswered => _logs.length;
+
+  /// 振り返りグラフ用の回答ログ（日時と正誤）。
+  List<AnswerLog> get answerLogs =>
+      _logs.map((l) => AnswerLog(l.at, l.correct)).toList();
   int get totalCorrect => _logs.where((l) => l.correct).length;
   double get overallAccuracy =>
       totalAnswered == 0 ? 0 : totalCorrect / totalAnswered;
@@ -62,6 +88,18 @@ class StudyProvider extends ChangeNotifier {
   int get distinctAnswered => _latestCorrect.length;
   double get coverage =>
       totalQuestions == 0 ? 0 : distinctAnswered / totalQuestions;
+
+  /// 最新回答が正解の問題数（正答網羅の分子）。
+  int get masteredQuestionCount =>
+      _latestCorrect.values.where((c) => c).length;
+
+  /// 回答実績のある分野数（分野網羅の分子）。
+  int get subjectsWithDataCount =>
+      Subject.values.where((s) => statOf(s).hasData).length;
+
+  /// Wrapped 用の回答スナップショット（純データ）。
+  List<StudyAnswer> get studyAnswers =>
+      _logs.map((l) => StudyAnswer(l.subject, l.correct, l.at)).toList();
 
   /// 直近7日間に回答したログ。
   Iterable<_Log> get _weeklyLogs {
@@ -211,6 +249,9 @@ class StudyProvider extends ChangeNotifier {
     _logs.insert(0, _Log(q.subject, correct, now));
     _latestCorrect[q.id] = correct;
     notifyListeners();
+    // ①④⑨横断: 称号エンジンへ同期し、新規解除を保留（UIが演出）。Widget も更新。
+    _pendingBadgeUnlocks.addAll(syncBadges(this, markTodayStudy: true));
+    unawaited(publishYakumonWidget(this));
   }
 
   // ───────── 暗記カード ─────────

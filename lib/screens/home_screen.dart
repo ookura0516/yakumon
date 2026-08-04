@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../logic/mock_exam.dart';
 import '../providers/study_provider.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -31,6 +32,38 @@ class HomeScreen extends StatelessWidget {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => QuizScreen(
           questions: qs.take(20).toList(), title: '復習（間違えた問題）'),
+    ));
+  }
+
+  Future<void> _startMock(BuildContext context) async {
+    final p = context.read<StudyProvider>();
+    final choice = await showModalBottomSheet<MockExam>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('全分野からまんべんなく出題します。時間内に解ききりましょう。'),
+          ),
+          for (final m in MockExam.presets)
+            ListTile(
+              leading: const Icon(Icons.timer_outlined),
+              title: Text(m.label),
+              onTap: () => Navigator.pop(context, m),
+            ),
+        ]),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final qs = MockExam.pick(p.questions, choice.questionCount);
+    if (qs.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => QuizScreen(
+        questions: qs,
+        title: '模試（${choice.questionCount}問）',
+        timeLimit: choice.limit,
+      ),
     ));
   }
 
@@ -86,6 +119,15 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          _quickCard(
+            context,
+            title: '模試モード',
+            subtitle: '全分野から時間制限つきで通し演習',
+            icon: Icons.timer,
+            color: kBrand,
+            onTap: () => _startMock(context),
           ),
           const SizedBox(height: 20),
           const SectionHeader('学習の進み具合', icon: Icons.donut_large),

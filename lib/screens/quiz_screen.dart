@@ -1,21 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../monetize/ad_service.dart';
+import '../logic/mock_exam.dart';
 import '../providers/study_provider.dart';
+import '../rewards/badge_share.dart';
 import '../widgets/common.dart';
+import 'mock_result_screen.dart';
 import 'quiz_result_screen.dart';
 
 class QuizScreen extends StatefulWidget {
   final List<Question> questions;
   final String title;
   final Subject? subject;
+
+  /// 模試モードの制限時間。null なら従来どおり時間無制限。
+  final Duration? timeLimit;
+
   const QuizScreen({
     super.key,
     required this.questions,
     required this.title,
     this.subject,
+    this.timeLimit,
   });
 
   @override
@@ -28,21 +38,83 @@ class _QuizScreenState extends State<QuizScreen> {
   bool _answered = false;
   int _correct = 0;
 
+  /// 設問ごとの正誤（模試の分野別内訳に使う）。
+  final List<bool> _flags = [];
+
+  Timer? _ticker;
+  Duration _remaining = Duration.zero;
+  bool _finished = false;
+
+  bool get _isMock => widget.timeLimit != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final limit = widget.timeLimit;
+    if (limit == null) return;
+    _remaining = limit;
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final left = _remaining - const Duration(seconds: 1);
+      if (left <= Duration.zero) {
+        setState(() => _remaining = Duration.zero);
+        _finish(timedOut: true);
+        return;
+      }
+      setState(() => _remaining = left);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  /// 模試を終了して結果画面へ。時間切れでも同じ経路を通る。
+  void _finish({bool timedOut = false}) {
+    if (_finished) return;
+    _finished = true;
+    _ticker?.cancel();
+    AdService.instance.maybeShowInterstitial();
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+      builder: (_) => MockResultScreen(
+        questions: widget.questions.take(_flags.length).toList(),
+        correctFlags: List.of(_flags),
+        answered: _flags.length,
+        total: widget.questions.length,
+        timedOut: timedOut,
+      ),
+    ));
+  }
+
   Question get _q => widget.questions[_index];
   bool get _isLast => _index == widget.questions.length - 1;
 
-  void _choose(int i) {
+  Future<void> _choose(int i) async {
     if (_answered) return;
     final correct = i == _q.answerIndex;
     setState(() {
       _selected = i;
       _answered = true;
       if (correct) _correct++;
+      _flags.add(correct);
     });
-    context.read<StudyProvider>().recordAnswer(_q, correct);
+    final study = context.read<StudyProvider>();
+    await study.recordAnswer(_q, correct);
+    // ④称号: この回答で新たに解除された称号があれば祝う。
+    if (!mounted) return;
+    final unlocked = study.consumePendingUnlocks();
+    if (unlocked.isNotEmpty) {
+      await showBadgeUnlockDialog(context, unlocked);
+    }
   }
 
   void _next() {
+    if (_isMock && _isLast) {
+      _finish();
+      return;
+    }
     if (_isLast) {
       AdService.instance.maybeShowInterstitial();
       Navigator.of(context).pushReplacement(MaterialPageRoute(
@@ -69,6 +141,19 @@ class _QuizScreenState extends State<QuizScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
+        actions: [
+          if (_isMock)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Text(
+                  MockExam.formatRemaining(_remaining),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: LinearProgressIndicator(

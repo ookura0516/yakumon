@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../providers/study_provider.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'analysis_charts_section.dart';
 import 'quiz_screen.dart';
 
 class AnalysisScreen extends StatelessWidget {
@@ -41,6 +42,12 @@ class AnalysisScreen extends StatelessWidget {
                   : _emptyChart(),
             ),
           ),
+          if (hasData) ...[
+            const SizedBox(height: 20),
+            const SectionHeader('振り返り', icon: Icons.timeline),
+            const SizedBox(height: 12),
+            AnalysisChartsSection(logs: p.answerLogs, now: DateTime.now()),
+          ],
           const SizedBox(height: 20),
           const SectionHeader('分野別の詳細', icon: Icons.list_alt),
           ...p.allStats.map((s) => _detailTile(context, s)),
