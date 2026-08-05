@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/share/share_card_helper.dart';
+import '../logic/wrong_note.dart';
 import '../models/models.dart';
 import '../providers/study_provider.dart';
 import '../theme.dart';
@@ -66,11 +71,49 @@ class AnalysisScreen extends StatelessWidget {
               icon: const Icon(Icons.replay),
               label: Text('間違えた ${p.reviewCount} 問を復習する'),
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _exportWrongNote(context, p),
+              icon: const Icon(Icons.ios_share),
+              label: const Text('間違いノートを書き出す'),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '分野別に整理して解説つきで書き出します（${WrongNote.summaryLine(p.reviewQuestions)}）',
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+            ),
           ],
           const SizedBox(height: 8),
         ],
       ),
     );
+  }
+
+  /// 間違いノートをテキストファイルにして共有シートへ渡す。
+  ///
+  /// 直前期は紙で見直す人が多いので、共有先で印刷・保存できる形にしておく。
+  Future<void> _exportWrongNote(BuildContext context, StudyProvider p) async {
+    final now = DateTime.now();
+    final questions = p.reviewQuestions;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${WrongNote.fileName(now)}');
+      await file.writeAsString(
+        WrongNote.buildText(questions, generatedAt: now),
+        flush: true,
+      );
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        text: 'ヤクモン 間違いノート（${WrongNote.summaryLine(questions)}）',
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('書き出しに失敗しました')),
+      );
+    }
   }
 
   /// 学習サマリカード（正答率・連続日数・解いた問題数）を画像で共有する。
