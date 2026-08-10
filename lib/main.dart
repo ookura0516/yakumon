@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:ookura_boot/ookura_boot.dart';
+import 'gen/ookura_boot_config.g.dart';
 import 'ookura/boot.dart';
 
 import 'package:flutter/material.dart';
@@ -19,19 +21,28 @@ import 'theme.dart';
 const bool kScreenshotMode = bool.fromEnvironment('SCREENSHOT_MODE');
 
 void main() {
-  // Always paint the UI first, even if optional service init fails. Awaiting
-  // ads/IAP before runApp without a guard can leave a blank screen on launch
-  // (App Store 2.1(a), reproduced on iPad). Init runs after the first frame.
-  runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
-    await bootOokura();
-    // ①④称号: 同梱の称号定義を BadgeModule へ登録する。
-    registerYakumonBadges();
-    runApp(const YakumonApp());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initServices());
-  }, (error, stack) {
-    debugPrint('Uncaught zone error: $error');
-  });
+  // 安全起動（暫定形）。初期化の結果を runApp に渡しているため中身は動かせないが、
+  // 例外は3経路で拾われ、20秒で画面が出なければエラー画面へ切り替わる。
+  // 2回続けて初回フレームに届かなければ、DBを開かない救出画面で起動する。
+  // 初期化をノンブロッキングにできたら ookuraGuardedMain へ移すこと。
+  ookuraGuardedLegacyMain(
+    config: kOokuraBootConfig,
+    body: () async {
+      // Always paint the UI first, even if optional service init fails. Awaiting
+      // ads/IAP before runApp without a guard can leave a blank screen on launch
+      // (App Store 2.1(a), reproduced on iPad). Init runs after the first frame.
+      runZonedGuarded(() async {
+        WidgetsFlutterBinding.ensureInitialized();
+        await bootOokura();
+        // ①④称号: 同梱の称号定義を BadgeModule へ登録する。
+        registerYakumonBadges();
+        runApp(const YakumonApp());
+        WidgetsBinding.instance.addPostFrameCallback((_) => _initServices());
+      }, (error, stack) {
+        debugPrint('Uncaught zone error: $error');
+      });
+    },
+  );
 }
 
 /// Best-effort init of optional services; never blocks first paint.
